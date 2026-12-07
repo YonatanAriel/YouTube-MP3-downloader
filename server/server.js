@@ -1,5 +1,7 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -8,8 +10,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3001;
 
-app.use(cors());
+// Allow the known frontend origin(s) in production, but don't break local dev.
+const allowedOrigins = [
+  'https://melodi-downloader.netlify.app',
+  'http://localhost:5173',
+];
+
+app.use(helmet({
+  contentSecurityPolicy: false, // this app only serves JSON APIs (and a static SPA fallback); CSP is enforced by the frontend host instead
+}));
+
+app.use(cors({
+  origin(origin, callback) {
+    // Allow requests with no Origin header (curl, server-to-server, same-origin) as well as known origins.
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+}));
 app.use(express.json());
+
+// Basic abuse protection: these endpoints shell out to yt-dlp/ffmpeg and are expensive.
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down.' },
+});
+app.use('/api/', apiLimiter);
 
 const ytDlpPath = (() => {
   return 'yt-dlp';
@@ -38,6 +68,31 @@ function runYtDlp(args) {
 
     proc.on('error', (err) => reject(err));
   });
+}
+
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+]);
+
+// Strictly validate that a URL is an actual YouTube URL (by parsed hostname,
+// not a substring match), to prevent SSRF via attacker-controlled URLs being
+// passed to yt-dlp (which supports hundreds of non-YouTube extractors and
+// will happily fetch whatever host it's given).
+function isValidYouTubeUrl(value) {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return false;
+  }
+  return ALLOWED_YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase());
 }
 
 function sanitiseFilename(name) {
@@ -90,7 +145,7 @@ app.get('/api/info', async (req, res) => {
     return res.status(400).json({ error: 'Missing "url" query parameter.' });
   }
 
-  if (!/(?:youtube\.com|youtu\.be)/i.test(url)) {
+  if (!isValidYouTubeUrl(url.trim())) {
     return res.status(400).json({ error: 'Invalid YouTube URL.' });
   }
 
@@ -131,7 +186,7 @@ app.get('/api/download', async (req, res) => {
     return res.status(400).json({ error: 'Missing "url" query parameter.' });
   }
 
-  if (!/(?:youtube\.com|youtu\.be)/i.test(url)) {
+  if (!isValidYouTubeUrl(url.trim())) {
     return res.status(400).json({ error: 'Invalid YouTube URL.' });
   }
 
