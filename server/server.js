@@ -45,9 +45,17 @@ const ytDlpPath = (() => {
   return 'yt-dlp';
 })();
 
+// Flags every yt-dlp call needs on a server: Node solves YouTube's JS challenges, IPv4 avoids IPv6
+// ranges, and COOKIES_FILE optionally points at the owner's own exported cookies.
+const BASE_ARGS = [
+  '--js-runtimes', 'node',
+  '--force-ipv4',
+  ...(process.env.COOKIES_FILE ? ['--cookies', process.env.COOKIES_FILE] : []),
+];
+
 function runYtDlp(args) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ytDlpPath, args, { windowsHide: true });
+    const proc = spawn(ytDlpPath, [...BASE_ARGS, ...args], { windowsHide: true });
     let stdout = '';
     let stderr = '';
 
@@ -216,6 +224,7 @@ app.get('/api/download', async (req, res) => {
     res.setHeader('Expires', '0');
 
     proc = spawn(ytDlpPath, [
+      ...BASE_ARGS,
       url.trim(),
       '-x',
       '--audio-format', 'mp3',
@@ -227,7 +236,6 @@ app.get('/api/download', async (req, res) => {
       '--no-mtime',
       '--socket-timeout', '30',
       '--fragment-retries', '10',
-      '--extractor-args', 'youtube:player_client=web_safari,android;skip=dash,hls,translated_subs',
       '--no-check-certificate',
       '-f', 'bestaudio[ext=m4a]/bestaudio',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',

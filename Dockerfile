@@ -8,8 +8,8 @@ WORKDIR /app
 COPY server/package*.json ./server/
 RUN npm install --prefix server --ignore-scripts
 
-# Install yt-dlp
-RUN pip3 install --break-system-packages --upgrade yt-dlp
+# yt-dlp with its YouTube challenge solver (yt-dlp-ejs); Node, already in this image, is the JS runtime it uses
+RUN pip3 install --break-system-packages --upgrade "yt-dlp[default]"
 
 # Copy server code
 COPY server ./server
