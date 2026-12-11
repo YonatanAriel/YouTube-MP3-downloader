@@ -10,6 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Render (and most hosts) put one proxy in front of the app. Trusting it makes req.ip the
+// visitor's address, so the rate limit counts each visitor instead of everyone together.
+app.set('trust proxy', 1);
+
 // Allow the known frontend origin(s) in production, but don't break local dev.
 const allowedOrigins = [
   'https://melodi-downloader.netlify.app',
