@@ -3,7 +3,6 @@ package com.yonatanariel.melodl
 import android.Manifest
 import android.content.Intent
 import android.os.Build
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -39,16 +38,16 @@ class ShareTest {
             .setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/jNQXAC9IVRw?feature=share")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(share).use {
-            val done = runBlocking {
-                withTimeout(600_000) {
-                    Downloads.items.first { list -> list.isNotEmpty() && list.none { it.isActive } }
-                }
+        // Started the way Android starts it when you pick Melodl in the share sheet.
+        ctx.startActivity(share)
+        val done = runBlocking {
+            withTimeout(600_000) {
+                Downloads.items.first { list -> list.isNotEmpty() && list.none { it.isActive } }
             }
-            val item = done.first()
-            assumeFalse("YouTube bot check on this network: ${item.error}", item.error?.contains("not a bot") == true)
-            assertEquals("download failed: ${item.error}", DownloadState.DONE, item.state)
-            assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", item.url)
         }
+        val item = done.first()
+        assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", item.url)
+        assumeFalse("YouTube bot check on this network: ${item.error}", item.error?.contains("not a bot") == true)
+        assertEquals("download failed: ${item.error}", DownloadState.DONE, item.state)
     }
 }
