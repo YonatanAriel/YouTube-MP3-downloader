@@ -16,13 +16,24 @@ data class DownloadItem(
     val title: String,
     val format: AudioFormat,
     val state: DownloadState = DownloadState.QUEUED,
+    /** Percent of the current step: the download while DOWNLOADING, the MP3 encode while CONVERTING. */
     val progress: Float = 0f,
+    /** Rough seconds left in the current step, when it's long enough to be worth saying. */
+    val secondsLeft: Int? = null,
     val error: String? = null,
     val savedUri: Uri? = null,
     val savedName: String? = null,
     val savedLocation: String? = null,
 ) {
     val isActive get() = state in setOf(DownloadState.QUEUED, DownloadState.PREPARING, DownloadState.DOWNLOADING, DownloadState.CONVERTING, DownloadState.SAVING)
+}
+
+/** "about 12 min left", or null when it's under a minute or unknown. */
+fun timeLeftText(seconds: Int?): String? = when {
+    seconds == null || seconds < 45 -> null
+    seconds < 90 -> "about 1 min left"
+    seconds < 3600 -> "about ${(seconds + 30) / 60} min left"
+    else -> "about ${seconds / 3600} h ${(seconds % 3600 + 30) / 60} min left"
 }
 
 /** In-memory list of this session's downloads, shared by the screen and the service. */

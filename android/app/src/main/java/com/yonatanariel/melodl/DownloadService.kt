@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yonatanariel.melodl.core.AudioFormat
+import com.yonatanariel.melodl.core.Conversion
 import com.yonatanariel.melodl.core.Stage
 import com.yonatanariel.melodl.core.YtDlpOutput
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -78,15 +82,23 @@ class DownloadService : Service() {
     }
 
     private suspend fun processQueue() {
-        coroutineScope {
-            repeat(PARALLEL) {
-                launch {
-                    while (true) {
-                        val item = Downloads.claimNext() ?: break
-                        runOne(item)
+        // Keep the CPU awake while the screen is off, or a long MP3 conversion can stall for hours.
+        val wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "melodl:downloads")
+            .apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+        try {
+            coroutineScope {
+                repeat(PARALLEL) {
+                    launch {
+                        while (true) {
+                            val item = Downloads.claimNext() ?: break
+                            runOne(item)
+                        }
                     }
                 }
             }
+        } finally {
+            if (wakeLock.isHeld) wakeLock.release()
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -96,6 +108,8 @@ class DownloadService : Service() {
         val id = item.id
         updateNotification(id)
         val workDir = File(cacheDir, "downloads/$id")
+        var downloadedPath: String? = null
+        var watcher: Job? = null
         try {
             var lastNotified = 0L
             val file = Engine.download(
@@ -113,6 +127,12 @@ class DownloadService : Service() {
                     if (now - lastNotified > 700) { lastNotified = now; updateNotification(id) }
                 },
                 onLine = { line ->
+                    YtDlpOutput.pathFromLine(line)?.let { path ->
+                        if (line.startsWith("[download]")) downloadedPath = path
+                        else if (line.startsWith("[ExtractAudio]") && item.format == AudioFormat.MP3_320 && watcher?.isActive != true) {
+                            watcher = watchConversion(id, downloadedPath?.let(::File), File(path))
+                        }
+                    }
                     YtDlpOutput.titleFromLine(line)?.let { t ->
                         Downloads.change(id) { if (it.title.startsWith("http")) it.copy(title = t) else it }
                     }
@@ -120,15 +140,24 @@ class DownloadService : Service() {
                         Stage.DOWNLOADING -> Downloads.change(id) {
                             if (it.state == DownloadState.PREPARING) it.copy(state = DownloadState.DOWNLOADING) else it
                         }
-                        Stage.CONVERTING, Stage.EMBEDDING -> {
-                            Downloads.change(id) { it.copy(state = DownloadState.CONVERTING, progress = 100f) }
+                        Stage.CONVERTING -> {
+                            Downloads.change(id) {
+                                if (it.state != DownloadState.CONVERTING) it.copy(state = DownloadState.CONVERTING, progress = 0f, secondsLeft = null) else it
+                            }
+                            updateNotification(id)
+                        }
+                        Stage.EMBEDDING -> {
+                            // The encode is done once yt-dlp moves on to tags and cover art.
+                            watcher?.cancel()
+                            Downloads.change(id) { it.copy(state = DownloadState.CONVERTING, progress = 100f, secondsLeft = null) }
                             updateNotification(id)
                         }
                         else -> Unit
                     }
                 },
             )
-            Downloads.change(id) { it.copy(state = DownloadState.SAVING) }
+            watcher?.cancel()
+            Downloads.change(id) { it.copy(state = DownloadState.SAVING, progress = 100f, secondsLeft = null) }
             val title = Downloads.get(id)?.title?.takeUnless { it.startsWith("http") }
                 ?: file.nameWithoutExtension.replace(Regex("""\s*\[[A-Za-z0-9_-]{11}]$"""), "")
             val saved = MediaSaver.save(this, file, title)
@@ -147,7 +176,34 @@ class DownloadService : Service() {
                 notifyFinished("Download failed", msg)
             }
         } finally {
+            watcher?.cancel()
             workDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Follows the MP3 as ffmpeg writes it. At a fixed 320 kbps the file grows at a steady rate,
+     * so its size against the expected size gives the percent done and a time left.
+     */
+    private fun watchConversion(id: String, input: File?, output: File): Job? {
+        val seconds = input?.let { MediaDuration.seconds(it) } ?: return null
+        val expected = Conversion.expectedMp3Bytes(seconds)
+        val started = System.currentTimeMillis()
+        return scope.launch {
+            var lastNotified = 0L
+            while (isActive) {
+                delay(500)
+                val item = Downloads.get(id) ?: break
+                if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PREPARING) continue
+                if (item.state != DownloadState.CONVERTING || item.progress >= 100f) break
+                val pct = Conversion.percent(output.length(), expected)
+                val left = Conversion.secondsLeft(System.currentTimeMillis() - started, pct)
+                Downloads.change(id) {
+                    if (it.state == DownloadState.CONVERTING && it.progress < 100f) it.copy(progress = pct, secondsLeft = left) else it
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastNotified > 1500) { lastNotified = now; updateNotification(id) }
+            }
         }
     }
 
@@ -156,11 +212,17 @@ class DownloadService : Service() {
         val item = Downloads.get(id) ?: return
         val text = when (item.state) {
             DownloadState.QUEUED, DownloadState.PREPARING -> "Finding the audio…"
-            DownloadState.CONVERTING -> "Converting…"
+            DownloadState.CONVERTING -> if (item.progress in 1f..99.9f) {
+                "Converting ${item.progress.toInt()}%" + (timeLeftText(item.secondsLeft)?.let { " · $it" } ?: "")
+            } else "Converting…"
             DownloadState.SAVING -> "Saving…"
             else -> "Downloading ${item.progress.toInt()}%"
         }
-        val progress = if (item.state == DownloadState.DOWNLOADING) item.progress.toInt() else null
+        val progress = when {
+            item.state == DownloadState.DOWNLOADING -> item.progress.toInt()
+            item.state == DownloadState.CONVERTING && item.progress in 1f..99.9f -> item.progress.toInt()
+            else -> null
+        }
         val queued = Downloads.items.value.count { it.state == DownloadState.QUEUED }
         val title = if (queued > 0) "${item.title} (+$queued queued)" else item.title
         runCatching {
