@@ -65,6 +65,8 @@ jobs:
     name: Same yt-dlp flags on a PC (network check)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Diagnostic only: shows whether YouTube is bot-blocking GitHub's servers today.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Install yt-dlp, deno, ffmpeg

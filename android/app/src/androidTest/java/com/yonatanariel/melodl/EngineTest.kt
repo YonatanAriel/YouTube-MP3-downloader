@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -32,6 +33,53 @@ class EngineTest {
     fun setUp() = runBlocking {
         Engine.start(ctx)
         withTimeout(300_000) { Engine.awaitReady() }
+    }
+
+    /** YouTube bot-blocks GitHub's datacenter IPs (not phones); report that as skipped, not broken. */
+    private suspend fun <T> youtube(block: suspend () -> T): T = try {
+        withTimeout(600_000) { block() }
+    } catch (e: EngineException) {
+        assumeFalse("YouTube bot check on this network: ${e.message}", e.message?.contains("not a bot") == true)
+        throw e
+    }
+
+    /** The full on-phone pipeline (Python, yt-dlp, ffmpeg, 320 kbps MP3, Music folder) on a local Opus file. */
+    @Test
+    fun a0_convertsOpusTo320Mp3OnDevice() = runBlocking {
+        val src = File(ctx.cacheDir, "fixture/test-tone.webm")
+        src.parentFile!!.mkdirs()
+        InstrumentationRegistry.getInstrumentation().context.assets.open("test-tone.webm").use { input ->
+            src.outputStream().use { input.copyTo(it) }
+        }
+        val dir = File(ctx.cacheDir, "test-local")
+        val lines = mutableListOf<String>()
+        val file = withTimeout(300_000) {
+            Engine.download("file://${src.absolutePath}", dir, AudioFormat.MP3_320, "test-local", {}, { lines += it },
+                extraOptions = listOf("--enable-file-urls"))
+        }
+        Log.i("MelodlTest", "local output:\n" + lines.joinToString("\n"))
+        assertEquals("mp3", file.extension)
+        val info = Mp3Inspector.inspect(file)
+        Log.i("MelodlTest", "local mp3 info: $info size=${file.length()}")
+        assertEquals(320, info.bitrateKbps)
+        assertTrue("title tag missing", info.hasTitle)
+        assertTrue("size ${file.length()}", file.length() in 700_000L..900_000L)
+
+        val saved = MediaSaver.save(ctx, file, "Melodl test tone")
+        assertEquals("Music/Melodl", saved.location)
+        val size = ctx.contentResolver.query(saved.uri, arrayOf(MediaStore.Audio.Media.SIZE), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+        assertEquals(file.length(), size)
+        ctx.contentResolver.delete(saved.uri, null, null)
+
+        val orig = withTimeout(300_000) {
+            Engine.download("file://${src.absolutePath}", File(ctx.cacheDir, "test-local2"), AudioFormat.ORIGINAL, "test-local2", {}, {},
+                extraOptions = listOf("--enable-file-urls"))
+        }
+        Log.i("MelodlTest", "local original: ${orig.name} ${orig.length()}")
+        assertEquals("opus", orig.extension)
+        dir.deleteRecursively()
+        Unit
     }
 
     @Test
@@ -57,7 +105,7 @@ class EngineTest {
         val dir = File(ctx.cacheDir, "test-mp3")
         var lastProgress = -1f
         val lines = mutableListOf<String>()
-        val file = withTimeout(600_000) {
+        val file = youtube {
             Engine.download(url, dir, AudioFormat.MP3_320, "test-mp3", { lastProgress = it }, { lines += it })
         }
         Log.i("MelodlTest", "mp3 output:\n" + lines.joinToString("\n"))
@@ -93,7 +141,7 @@ class EngineTest {
     @Test
     fun d_downloadsOriginalAudioWithoutReencoding() = runBlocking {
         val dir = File(ctx.cacheDir, "test-orig")
-        val file = withTimeout(600_000) {
+        val file = youtube {
             Engine.download(url, dir, AudioFormat.ORIGINAL, "test-orig", {}, {})
         }
         Log.i("MelodlTest", "original: ${file.name} ${file.length()}")

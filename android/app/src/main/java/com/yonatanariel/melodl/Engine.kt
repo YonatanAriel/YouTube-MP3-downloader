@@ -136,10 +136,11 @@ object Engine {
         processId: String,
         onProgress: (Float) -> Unit,
         onLine: (String) -> Unit,
+        extraOptions: List<String> = emptyList(),
     ): File = withEngine {
         workDir.deleteRecursively()
         workDir.mkdirs()
-        val options = YtDlpArgs.downloadOptions(workDir.absolutePath, format)
+        val options = YtDlpArgs.downloadOptions(workDir.absolutePath, format) + extraOptions
         try {
             run(url, options, processId, onProgress, onLine)
         } catch (e: YoutubeDL.CanceledException) {

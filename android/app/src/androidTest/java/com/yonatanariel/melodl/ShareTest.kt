@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,7 @@ class ShareTest {
                 }
             }
             val item = done.first()
+            assumeFalse("YouTube bot check on this network: ${item.error}", item.error?.contains("not a bot") == true)
             assertEquals("download failed: ${item.error}", DownloadState.DONE, item.state)
             assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", item.url)
         }
