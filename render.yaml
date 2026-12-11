@@ -1,6 +1,6 @@
 services:
-  # Cloudflare WARP proxy service
-  - type: web
+  # Cloudflare WARP proxy service (private: reachable only by the backend, never from the internet)
+  - type: pserv
     name: melodl-warp-proxy
     runtime: docker
     dockerfilePath: ./Dockerfile.warp

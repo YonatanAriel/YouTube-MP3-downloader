@@ -21,7 +21,8 @@ RUN pip3 install --break-system-packages --upgrade yt-dlp
 COPY start.sh /app/start.sh
 RUN chmod +x /app/start.sh
 
-EXPOSE 3001 40000
+# 40000 is the WARP proxy; it stays inside the container.
+EXPOSE 3001
 
 CMD ["/app/start.sh"]
 
