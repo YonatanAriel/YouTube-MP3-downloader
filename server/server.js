@@ -82,6 +82,9 @@ function runYtDlp(args) {
   });
 }
 
+// Longest video the server will convert, so one request can't keep yt-dlp and ffmpeg busy for hours.
+const MAX_DURATION_SECONDS = Number(process.env.MAX_DURATION_SECONDS) || 20 * 60;
+
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   'youtube.com',
   'www.youtube.com',
@@ -218,6 +221,11 @@ app.get('/api/download', async (req, res) => {
       return res.status(404).json({ error: 'Video not found or not accessible.' });
     }
 
+    const duration = Number(infoResults[0]?.duration);
+    if (!Number.isFinite(duration) || duration > MAX_DURATION_SECONDS) {
+      return res.status(413).json({ error: `Videos longer than ${Math.round(MAX_DURATION_SECONDS / 60)} minutes (or live streams) can't be downloaded.` });
+    }
+
     const title = infoResults[0]?.title || 'download';
     const filename = sanitiseFilename(title) + '.mp3';
 
@@ -236,6 +244,7 @@ app.get('/api/download', async (req, res) => {
       '-o', '-',
       '--no-warnings',
       '--no-playlist',
+      '--match-filter', `duration <= ${MAX_DURATION_SECONDS}`,
       '--no-part',
       '--no-mtime',
       '--socket-timeout', '30',
