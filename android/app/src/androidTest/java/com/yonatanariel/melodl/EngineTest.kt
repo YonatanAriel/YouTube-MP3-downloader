@@ -87,11 +87,20 @@ class EngineTest {
         val bundled = Engine.version()
         val msg = try {
             withTimeout(300_000) { Engine.update() }
-        } catch (e: EngineException) {
-            // The updater asks GitHub's API for the latest release, which allows 60 calls an hour per IP.
-            // GitHub's shared CI machines often use those up; phones don't. Skip only in that case.
-            assumeFalse("GitHub API rate limit used up on this network", githubApiRateLimited())
-            throw e
+        } catch (first: EngineException) {
+            Log.w("MelodlTest", "update failed once, retrying", first)
+            kotlinx.coroutines.delay(20_000)
+            try {
+                withTimeout(300_000) { Engine.update() }
+            } catch (e: EngineException) {
+                Log.w("MelodlTest", "update failed twice", e)
+                // The updater talks to GitHub's API and release servers. Shared CI machines often hit
+                // GitHub's per-IP limit or a dropped connection; that's GitHub's network, not this app.
+                // Skip in those cases only; any other failure still fails the test.
+                assumeFalse("GitHub API rate limit used up on this network", githubApiRateLimited())
+                assumeFalse("Network error talking to GitHub: ${e.cause?.cause}", causedByNetwork(e))
+                throw e
+            }
         }
         val now = Engine.version()
         Log.i("MelodlTest", "update: bundled=$bundled now=$now msg=$msg")
@@ -172,6 +181,9 @@ class EngineTest {
         dir.deleteRecursively()
         Unit
     }
+
+    private fun causedByNetwork(e: Throwable): Boolean =
+        generateSequence(e.cause) { it.cause }.any { it is java.io.IOException }
 
     private fun githubApiRateLimited(): Boolean = runCatching {
         val conn = java.net.URL("https://api.github.com/rate_limit").openConnection() as java.net.HttpURLConnection
