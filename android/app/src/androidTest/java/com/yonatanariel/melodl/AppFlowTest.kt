@@ -76,6 +76,11 @@ class AppFlowTest {
             Downloads.change(item.id) { it.copy(state = DownloadState.PREPARING, progress = 0f) }
             compose.waitForIdle()
             compose.onNode(hasText("Finding the audio"), useUnmergedTree = true).assertExists()
+            // A long MP3 conversion: 82% after the download, plus 40% of the 15% conversion share = 88%, with time left.
+            Downloads.change(item.id) { it.copy(state = DownloadState.CONVERTING, progress = 40f, secondsLeft = 720) }
+            compose.waitForIdle()
+            compose.onNode(hasText("88%"), useUnmergedTree = true).assertExists()
+            compose.onNode(hasText("Converting to MP3 320 kbps, about 12 min left"), useUnmergedTree = true).assertExists()
         } finally {
             Downloads.remove(item.id)
         }

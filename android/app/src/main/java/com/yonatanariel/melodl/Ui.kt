@@ -582,7 +582,13 @@ private fun overallProgress(d: DownloadItem): Float {
         DownloadState.PREPARING -> Triple(PREP_END, 12_000, creep)
         DownloadState.DOWNLOADING ->
             Triple(PREP_END + (d.progress / 100f).coerceIn(0f, 1f) * (downloadEnd - PREP_END), 500, FastOutSlowInEasing)
-        DownloadState.CONVERTING -> Triple(0.97f, if (d.format == AudioFormat.MP3_320) 10_000 else 1_500, creep)
+        DownloadState.CONVERTING -> when {
+            d.format != AudioFormat.MP3_320 -> Triple(0.97f, 1_500, creep)
+            // Real encode progress from the growing MP3 file.
+            d.progress > 0f -> Triple(downloadEnd + (d.progress / 100f).coerceIn(0f, 1f) * (0.97f - downloadEnd), 700, FastOutSlowInEasing)
+            // Until the first reading arrives, move a little so it doesn't look frozen.
+            else -> Triple(downloadEnd + 0.02f, 3_000, creep)
+        }
         DownloadState.SAVING -> Triple(0.99f, 500, FastOutSlowInEasing)
         DownloadState.DONE -> Triple(1f, 300, FastOutSlowInEasing)
         DownloadState.FAILED, DownloadState.CANCELED -> Triple(0f, 0, FastOutSlowInEasing)
@@ -600,7 +606,7 @@ private fun shortStatus(d: DownloadItem, percent: Int): String = when (d.state) 
     DownloadState.QUEUED -> "Waiting in line"
     DownloadState.PREPARING -> "Finding the audio · $percent%"
     DownloadState.DOWNLOADING -> "Downloading · $percent%"
-    DownloadState.CONVERTING -> "Converting · $percent%"
+    DownloadState.CONVERTING -> "Converting · $percent%" + (timeLeftText(d.secondsLeft)?.let { " · $it" } ?: "")
     DownloadState.SAVING -> "Saving · $percent%"
     DownloadState.DONE -> "Saved to your music"
     DownloadState.FAILED -> "Didn't download. Tap to try again"
@@ -753,7 +759,9 @@ private fun DownloadCard(
                     DownloadState.QUEUED -> "Waiting for the songs before it"
                     DownloadState.PREPARING -> "Finding the audio"
                     DownloadState.DOWNLOADING -> "Downloading"
-                    DownloadState.CONVERTING -> if (d.format == AudioFormat.MP3_320) "Converting to MP3 320 kbps" else "Finishing up"
+                    DownloadState.CONVERTING -> if (d.format == AudioFormat.MP3_320) {
+                        "Converting to MP3 320 kbps" + (timeLeftText(d.secondsLeft)?.let { ", $it" } ?: "")
+                    } else "Finishing up"
                     DownloadState.SAVING -> "Saving to your music"
                     DownloadState.DONE -> "Saved to ${d.savedLocation}/${d.savedName}"
                     DownloadState.FAILED -> d.error ?: "Download failed"
