@@ -236,7 +236,6 @@ app.get('/api/download', async (req, res) => {
       '--no-mtime',
       '--socket-timeout', '30',
       '--fragment-retries', '10',
-      '--no-check-certificate',
       '-f', 'bestaudio[ext=m4a]/bestaudio',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       '--geo-bypass',
