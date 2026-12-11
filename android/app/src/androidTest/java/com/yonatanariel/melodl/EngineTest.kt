@@ -85,7 +85,14 @@ class EngineTest {
     @Test
     fun a_updatesYtDlpFromGitHub() = runBlocking {
         val bundled = Engine.version()
-        val msg = withTimeout(300_000) { Engine.update() }
+        val msg = try {
+            withTimeout(300_000) { Engine.update() }
+        } catch (e: EngineException) {
+            // The updater asks GitHub's API for the latest release, which allows 60 calls an hour per IP.
+            // GitHub's shared CI machines often use those up; phones don't. Skip only in that case.
+            assumeFalse("GitHub API rate limit used up on this network", githubApiRateLimited())
+            throw e
+        }
         val now = Engine.version()
         Log.i("MelodlTest", "update: bundled=$bundled now=$now msg=$msg")
         assertTrue("yt-dlp should be a 2026 build after update, was $now", now.startsWith("2026"))
@@ -165,4 +172,13 @@ class EngineTest {
         dir.deleteRecursively()
         Unit
     }
+
+    private fun githubApiRateLimited(): Boolean = runCatching {
+        val conn = java.net.URL("https://api.github.com/rate_limit").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 15_000
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        org.json.JSONObject(body).getJSONObject("resources").getJSONObject("core").getInt("remaining") == 0
+    }.getOrDefault(false)
 }
