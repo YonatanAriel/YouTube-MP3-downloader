@@ -43,16 +43,18 @@ class AppFlowTest {
     }
 
     private fun waitForSaved(timeoutMs: Long = 600_000) {
+        // Wait on the app's own download state, not on screen nodes: reading semantics from the
+        // test thread inside waitUntil races Compose's main-thread observer and crashes the app.
         compose.waitUntil(timeoutMs) {
-            compose.onAllNodesWithTag("dl_status", useUnmergedTree = true).fetchSemanticsNodes()
-                .let { nodes -> nodes.isNotEmpty() && nodes.all { n -> saved.matches(n) } } ||
-                Downloads.items.value.any { it.state == DownloadState.FAILED }
+            Downloads.items.value.let { list -> list.isNotEmpty() && list.none { it.isActive } }
         }
+        compose.waitForIdle()
         val failed = Downloads.items.value.filter { it.state == DownloadState.FAILED }
         // GitHub's servers are datacenter IPs that YouTube bot-blocks; phones aren't. Skip, don't fail.
         assumeFalse("YouTube bot check on this network: ${failed.map { it.error }}",
             failed.any { it.error?.contains("not a bot") == true })
         assertTrue("download failed: ${failed.map { it.error }}", failed.isEmpty())
+        compose.onNode(hasTestTag("dl_status") and saved, useUnmergedTree = true).assertExists()
         Log.i("MelodlTest", "saved: ${Downloads.items.value.map { it.savedName }}")
     }
 
