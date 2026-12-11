@@ -1,0 +1,120 @@
+package com.yonatanariel.melodl
+
+import android.media.MediaMetadataRetriever
+import android.provider.MediaStore
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.yonatanariel.melodl.core.AudioFormat
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.io.File
+
+/**
+ * Runs the real on-phone yt-dlp + ffmpeg against YouTube: update, search, and both download formats.
+ * "Me at the zoo" (19 s) keeps the downloads small.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class EngineTest {
+    private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+    private val videoId = "jNQXAC9IVRw"
+    private val url = "https://www.youtube.com/watch?v=$videoId"
+
+    @Before
+    fun setUp() = runBlocking {
+        Engine.start(ctx)
+        withTimeout(300_000) { Engine.awaitReady() }
+    }
+
+    @Test
+    fun a_updatesYtDlpFromGitHub() = runBlocking {
+        val bundled = Engine.version()
+        val msg = withTimeout(300_000) { Engine.update() }
+        val now = Engine.version()
+        Log.i("MelodlTest", "update: bundled=$bundled now=$now msg=$msg")
+        assertTrue("yt-dlp should be a 2026 build after update, was $now", now.startsWith("2026"))
+    }
+
+    @Test
+    fun b_searchFindsVideos() = runBlocking {
+        val results = withTimeout(180_000) { Engine.search("me at the zoo jawed", 10) }
+        Log.i("MelodlTest", "search: ${results.map { it.id + " " + it.title }}")
+        assertTrue("search returned nothing", results.isNotEmpty())
+        assertTrue("expected $videoId in results", results.any { it.id == videoId })
+        assertTrue(results.all { it.id.length == 11 && it.title.isNotBlank() })
+    }
+
+    @Test
+    fun c_downloadsMp3At320AndSavesToMusic() = runBlocking {
+        val dir = File(ctx.cacheDir, "test-mp3")
+        var lastProgress = -1f
+        val lines = mutableListOf<String>()
+        val file = withTimeout(600_000) {
+            Engine.download(url, dir, AudioFormat.MP3_320, "test-mp3", { lastProgress = it }, { lines += it })
+        }
+        Log.i("MelodlTest", "mp3 output:\n" + lines.joinToString("\n"))
+        assertEquals("mp3", file.extension)
+        val info = Mp3Inspector.inspect(file)
+        Log.i("MelodlTest", "mp3 info: $info size=${file.length()}")
+        assertEquals(320, info.bitrateKbps)
+        assertTrue("title tag missing", info.hasTitle)
+        assertTrue("cover art missing", info.hasCoverArt)
+        assertTrue("progress never reported", lastProgress >= 0f)
+        // 19 s at 320 kbps is about 760 KB.
+        assertTrue("unexpected size ${file.length()}", file.length() in 600_000L..1_200_000L)
+
+        val saved = MediaSaver.save(ctx, file, "Melodl test - Me at the zoo")
+        Log.i("MelodlTest", "saved: $saved")
+        assertTrue(saved.name.endsWith(".mp3"))
+        val found = ctx.contentResolver.query(saved.uri, arrayOf(MediaStore.Audio.Media.SIZE), null, null, null)
+            ?.use { c -> c.moveToFirst() && c.getLong(0) == file.length() }
+        assertTrue("saved file not in MediaStore with the right size", found == true)
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(ctx, saved.uri)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            assertTrue("duration $ms", ms in 17_000L..21_000L)
+        } finally {
+            retriever.release()
+        }
+        ctx.contentResolver.delete(saved.uri, null, null)
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun d_downloadsOriginalAudioWithoutReencoding() = runBlocking {
+        val dir = File(ctx.cacheDir, "test-orig")
+        val file = withTimeout(600_000) {
+            Engine.download(url, dir, AudioFormat.ORIGINAL, "test-orig", {}, {})
+        }
+        Log.i("MelodlTest", "original: ${file.name} ${file.length()}")
+        assertTrue("unexpected extension ${file.extension}", file.extension in setOf("opus", "m4a", "ogg"))
+        assertTrue(file.length() > 50_000)
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun e_badLinkGivesReadableError() = runBlocking {
+        val dir = File(ctx.cacheDir, "test-bad")
+        val e = runCatching {
+            withTimeout(180_000) {
+                Engine.download("https://www.youtube.com/watch?v=xxxxxxxxxx0", dir, AudioFormat.MP3_320, "test-bad", {}, {})
+            }
+        }.exceptionOrNull()
+        Log.i("MelodlTest", "bad link error: ${e?.message}")
+        assertTrue("expected EngineException, got $e", e is EngineException)
+        assertTrue(e!!.message!!.isNotBlank() && !e.message!!.contains("Traceback"))
+        dir.deleteRecursively()
+        Unit
+    }
+}
