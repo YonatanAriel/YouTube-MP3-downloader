@@ -56,7 +56,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val url = YouTubeLinks.extractUrl(text)
         when {
             url != null -> {
-                download(url, url)
+                download(url, url, showDownloads = true)
                 _ui.update { it.copy(query = "") }
             }
             YouTubeLinks.looksLikeLink(text) ->
@@ -81,15 +81,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun download(url: String, title: String) {
+    /**
+     * Queues a song. From the results list we stay put, so several songs can be queued in a row
+     * (each row's button shows its own progress); links jump to the Downloads tab.
+     */
+    fun download(url: String, title: String, showDownloads: Boolean = false) {
         DownloadService.enqueue(getApplication(), url, title, _ui.value.format)
-        _ui.update { it.copy(tab = 1, message = "Added to downloads") }
+        if (showDownloads) _ui.update { it.copy(tab = 1) }
+    }
+
+    /** The Paste & download button: downloads the YouTube link on the clipboard right away. */
+    fun pasteAndDownload(clipboard: String?) {
+        val text = clipboard?.trim().orEmpty()
+        val url = YouTubeLinks.extractUrl(text)
+        when {
+            text.isEmpty() -> _ui.update { it.copy(message = "Your clipboard is empty. Copy a YouTube link first.") }
+            url == null -> _ui.update { it.copy(message = "There's no YouTube link on your clipboard.") }
+            else -> download(url, url, showDownloads = true)
+        }
     }
 
     /** Text shared from another app (usually the YouTube app's Share button). */
     fun handleShared(text: String) {
         val url = YouTubeLinks.extractUrl(text)
-        if (url != null) download(url, url)
+        if (url != null) download(url, url, showDownloads = true)
         else _ui.update { it.copy(query = text, message = "No YouTube video link in what was shared.") }
     }
 

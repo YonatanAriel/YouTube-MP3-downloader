@@ -159,7 +159,7 @@ class DownloadService : Service() {
 
     private fun notification(text: String, progress: Int?, title: String = "Melodl", cancelId: String? = null): Notification {
         val b = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_stat_melodl)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -180,7 +180,7 @@ class DownloadService : Service() {
     @SuppressLint("MissingPermission")
     private fun notifyFinished(title: String, text: String) {
         val n = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_melodl)
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)

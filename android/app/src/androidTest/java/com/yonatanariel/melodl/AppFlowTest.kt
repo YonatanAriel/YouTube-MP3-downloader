@@ -1,6 +1,9 @@
 package com.yonatanariel.melodl
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,7 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Drives the real screen: search → tap MP3, paste a link → Go, and Share from another app. */
+/** Drives the real screen: search and download, paste a link and search, Paste & download. */
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
     @get:Rule(order = 0)
@@ -68,7 +71,7 @@ class AppFlowTest {
         }
         compose.onNodeWithTag("download_jNQXAC9IVRw").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("tab_downloads").assertExists()
+        compose.onNodeWithTag("tab_downloads").performClick()
         waitForSaved()
         val item = Downloads.items.value.first()
         assertEquals("Me at the zoo", item.title)
@@ -83,5 +86,20 @@ class AppFlowTest {
         waitForSaved()
         assertEquals("Me at the zoo", Downloads.items.value.first().title)
         compose.onNode(hasText("Me at the zoo")).assertExists()
+    }
+
+    @Test
+    fun pasteAndDownloadButton() {
+        val shared = "Check this out https://youtu.be/jNQXAC9IVRw?si=shared123"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("link", shared))
+        }
+        compose.onNodeWithTag("paste_download").performClick()
+        compose.waitUntil(10_000) { Downloads.items.value.isNotEmpty() }
+        assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", Downloads.items.value.first().url)
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("download_item").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        waitForSaved()
     }
 }
