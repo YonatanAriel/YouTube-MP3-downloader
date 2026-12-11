@@ -14,9 +14,12 @@ object YtDlpOutput {
         else -> null
     }
 
+    /** The file path in a "[download] Destination:" or "[ExtractAudio] Destination:" line. */
+    fun pathFromLine(line: String): String? = destination.find(line.trim())?.groupValues?.get(1)
+
     /** Video title from a "Destination:" line, using the app's output template. */
     fun titleFromLine(line: String): String? {
-        val path = destination.find(line.trim())?.groupValues?.get(1) ?: return null
+        val path = pathFromLine(line) ?: return null
         val name = path.substringAfterLast('/').substringBeforeLast('.')
         return name.replace(Regex("""\s*\[[A-Za-z0-9_-]{11}]$"""), "").ifBlank { null }
     }

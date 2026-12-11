@@ -24,11 +24,13 @@ class YtDlpArgsTest {
         assertTrue("--no-playlist" in a)
         assertTrue("--embed-thumbnail" in a)
         assertEquals("/out/%(title).150B [%(id)s].%(ext)s", valueAfter(a, "-o"))
+        assertEquals("ExtractAudio+ffmpeg_o:-compression_level 7", valueAfter(a, "--postprocessor-args"))
     }
 
     @Test fun originalDoesNotReencode() {
         val a = YtDlpArgs.downloadOptions("/out", AudioFormat.ORIGINAL)
         assertTrue("-x" in a)
+        assertFalse("--postprocessor-args" in a)
         assertFalse("--audio-format" in a)
         assertFalse("--audio-quality" in a)
     }

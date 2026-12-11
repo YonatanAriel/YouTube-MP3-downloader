@@ -20,6 +20,12 @@ class YtDlpOutputTest {
         assertNull(YtDlpOutput.titleFromLine("[download] 100% of 1MiB"))
     }
 
+    @Test fun pathFromDestination() {
+        assertEquals("/c/dl/1/Fan [abcdefghijk].mp3",
+            YtDlpOutput.pathFromLine("[ExtractAudio] Destination: /c/dl/1/Fan [abcdefghijk].mp3"))
+        assertNull(YtDlpOutput.pathFromLine("[Metadata] Adding metadata to \"x.mp3\""))
+    }
+
     @Test fun friendlyErrors() {
         assertEquals("This video is private.",
             YtDlpOutput.friendlyError("ERROR: [youtube] abc: Private video. Sign in if you've been granted access"))
