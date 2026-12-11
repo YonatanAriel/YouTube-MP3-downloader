@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -586,8 +587,12 @@ private fun overallProgress(d: DownloadItem): Float {
         DownloadState.DONE -> Triple(1f, 300, FastOutSlowInEasing)
         DownloadState.FAILED, DownloadState.CANCELED -> Triple(0f, 0, FastOutSlowInEasing)
     }
-    val value by animateFloatAsState(target, tween(millis, easing = easing), label = "overall")
-    return value.coerceIn(0f, 1f)
+    // Start from 0 rather than the first target, so a song that is already "finding the audio" when it appears still visibly creeps.
+    val anim = remember(d.id) { Animatable(0f) }
+    LaunchedEffect(d.id, target, millis) {
+        if (millis == 0) anim.snapTo(target) else anim.animateTo(target, tween(millis, easing = easing))
+    }
+    return anim.value.coerceIn(0f, 1f)
 }
 
 /** One-line words for where a song is, used under a search result while it downloads. */
