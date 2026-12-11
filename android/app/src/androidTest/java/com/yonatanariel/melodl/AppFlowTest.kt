@@ -62,6 +62,26 @@ class AppFlowTest {
     }
 
     @Test
+    fun progressBarFillsWithOverallProgress() {
+        // No network needed: put a half-downloaded song in the list and check the card shows a filled bar and its percent.
+        val item = DownloadItem(url = "https://youtu.be/jNQXAC9IVRw", title = "Progress check", format = com.yonatanariel.melodl.core.AudioFormat.MP3_320,
+            state = DownloadState.DOWNLOADING, progress = 50f)
+        Downloads.add(item)
+        try {
+            compose.onNodeWithTag("tab_downloads").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("progress_bar", useUnmergedTree = true).assertExists()
+            // 12% for finding the audio + half of the 70% download share = 47%.
+            compose.onNode(hasText("47%"), useUnmergedTree = true).assertExists()
+            Downloads.change(item.id) { it.copy(state = DownloadState.PREPARING, progress = 0f) }
+            compose.waitForIdle()
+            compose.onNode(hasText("Finding the audio"), useUnmergedTree = true).assertExists()
+        } finally {
+            Downloads.remove(item.id)
+        }
+    }
+
+    @Test
     fun searchThenDownloadMp3() {
         compose.onNodeWithTag("query").performTextInput("me at the zoo jawed")
         compose.onNodeWithTag("go").performClick()

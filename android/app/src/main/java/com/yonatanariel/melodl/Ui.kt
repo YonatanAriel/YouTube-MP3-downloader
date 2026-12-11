@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -71,6 +74,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +88,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.yonatanariel.melodl.core.AudioFormat
@@ -528,7 +534,22 @@ private fun ResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             val channel = r.channel
-            if (!channel.isNullOrBlank()) {
+            if (item != null) {
+                val p = overallProgress(item)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    shortStatus(item, (p * 100).roundToInt()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (item.state) {
+                        DownloadState.FAILED, DownloadState.CANCELED -> Palette.Error
+                        DownloadState.DONE -> Palette.Saved
+                        else -> Palette.Amber
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("row_status"),
+                )
+            } else if (!channel.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     channel,
@@ -544,7 +565,44 @@ private fun ResultRow(
     }
 }
 
-/** One round button that shows where this song is: ready to get, on its way, saved, or failed. */
+/**
+ * How far along a song is, from 0 to 1, across every stage, so the ring and bar never sit still and never go back.
+ * Finding the audio takes up to 12%, the download 12% to 82% (94% when no conversion is needed),
+ * converting creeps toward 97%, saving 99%, done 100%. Stages with no real number ease slowly toward their cap.
+ */
+private const val PREP_END = 0.12f
+
+@Composable
+private fun overallProgress(d: DownloadItem): Float {
+    val downloadEnd = if (d.format == AudioFormat.MP3_320) 0.82f else 0.94f
+    val creep = LinearOutSlowInEasing
+    val (target, millis, easing) = when (d.state) {
+        DownloadState.QUEUED -> Triple(0f, 200, FastOutSlowInEasing)
+        DownloadState.PREPARING -> Triple(PREP_END, 12_000, creep)
+        DownloadState.DOWNLOADING ->
+            Triple(PREP_END + (d.progress / 100f).coerceIn(0f, 1f) * (downloadEnd - PREP_END), 500, FastOutSlowInEasing)
+        DownloadState.CONVERTING -> Triple(0.97f, if (d.format == AudioFormat.MP3_320) 10_000 else 1_500, creep)
+        DownloadState.SAVING -> Triple(0.99f, 500, FastOutSlowInEasing)
+        DownloadState.DONE -> Triple(1f, 300, FastOutSlowInEasing)
+        DownloadState.FAILED, DownloadState.CANCELED -> Triple(0f, 0, FastOutSlowInEasing)
+    }
+    val value by animateFloatAsState(target, tween(millis, easing = easing), label = "overall")
+    return value.coerceIn(0f, 1f)
+}
+
+/** One-line words for where a song is, used under a search result while it downloads. */
+private fun shortStatus(d: DownloadItem, percent: Int): String = when (d.state) {
+    DownloadState.QUEUED -> "Waiting in line"
+    DownloadState.PREPARING -> "Finding the audio · $percent%"
+    DownloadState.DOWNLOADING -> "Downloading · $percent%"
+    DownloadState.CONVERTING -> "Converting · $percent%"
+    DownloadState.SAVING -> "Saving · $percent%"
+    DownloadState.DONE -> "Saved to your music"
+    DownloadState.FAILED -> "Didn't download. Tap to try again"
+    DownloadState.CANCELED -> "Canceled. Tap to try again"
+}
+
+/** One round button that shows where this song is: ready to get, filling up as it downloads, saved, or failed. */
 @Composable
 private fun DownloadButton(item: DownloadItem?, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val state = item?.state
@@ -562,7 +620,7 @@ private fun DownloadButton(item: DownloadItem?, enabled: Boolean, onClick: () ->
     }
     Box(
         modifier
-            .size(44.dp)
+            .size(46.dp)
             .clip(CircleShape)
             .then(look)
             .clickable(enabled = enabled, onClick = onClick)
@@ -573,17 +631,32 @@ private fun DownloadButton(item: DownloadItem?, enabled: Boolean, onClick: () ->
             null -> Icon(Icons.Download, contentDescription = null, tint = if (enabled) Palette.Amber else Palette.Line, modifier = Modifier.size(20.dp))
             DownloadState.DONE -> Icon(Icons.Check, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(22.dp))
             DownloadState.FAILED, DownloadState.CANCELED -> Icon(Icons.Retry, contentDescription = null, tint = Palette.Error, modifier = Modifier.size(20.dp))
-            DownloadState.DOWNLOADING -> {
-                val p by animateFloatAsState((item?.progress ?: 0f) / 100f, label = "progress")
+            DownloadState.QUEUED -> CircularProgressIndicator(
+                Modifier.size(46.dp),
+                color = Palette.Muted,
+                strokeWidth = 3.dp,
+                trackColor = Palette.Line,
+                strokeCap = StrokeCap.Round,
+            )
+            else -> {
+                val p = overallProgress(item!!)
                 CircularProgressIndicator(
-                    progress = { p.coerceIn(0f, 1f) },
-                    modifier = Modifier.size(30.dp),
+                    progress = { p },
+                    modifier = Modifier.size(46.dp).testTag("progress_ring"),
                     color = Palette.Amber,
                     trackColor = Palette.Line,
-                    strokeWidth = 3.dp,
+                    strokeWidth = 4.dp,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                )
+                Text(
+                    "${(p * 100).roundToInt()}%",
+                    color = Palette.Text,
+                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
                 )
             }
-            else -> CircularProgressIndicator(Modifier.size(30.dp), color = Palette.Amber, strokeWidth = 3.dp, trackColor = Palette.Line)
         }
     }
 }
@@ -672,8 +745,9 @@ private fun DownloadCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 val status = when (d.state) {
-                    DownloadState.QUEUED -> "Waiting for the song before it"
-                    DownloadState.DOWNLOADING -> "Downloading ${d.progress.toInt()}%"
+                    DownloadState.QUEUED -> "Waiting for the songs before it"
+                    DownloadState.PREPARING -> "Finding the audio"
+                    DownloadState.DOWNLOADING -> "Downloading"
                     DownloadState.CONVERTING -> if (d.format == AudioFormat.MP3_320) "Converting to MP3 320 kbps" else "Finishing up"
                     DownloadState.SAVING -> "Saving to your music"
                     DownloadState.DONE -> "Saved to ${d.savedLocation}/${d.savedName}"
@@ -710,17 +784,27 @@ private fun DownloadCard(
         }
         if (d.isActive) {
             Spacer(Modifier.height(12.dp))
-            if (d.state == DownloadState.DOWNLOADING) {
-                val p by animateFloatAsState(d.progress / 100f, label = "bar")
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.Line)) {
-                    Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(Palette.Amber))
-                }
-            } else {
+            if (d.state == DownloadState.QUEUED) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                    color = Palette.Amber,
+                    color = Palette.Muted,
                     trackColor = Palette.Line,
                 )
+            } else {
+                val p = overallProgress(d)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.Line)) {
+                        Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Palette.Amber).testTag("progress_bar"))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${(p * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.Text,
+                        modifier = Modifier.widthIn(min = 36.dp),
+                        textAlign = TextAlign.End,
+                    )
+                }
             }
         }
     }
