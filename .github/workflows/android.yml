@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Diagnostic only: shows whether YouTube is bot-blocking GitHub's servers today.
-    continue-on-error: true
+    # A bot check passes with a notice; any other failure fails the job.
     steps:
       - uses: actions/checkout@v4
       - name: Install yt-dlp, deno, ffmpeg
@@ -84,9 +84,20 @@ jobs:
           yt-dlp --version
           yt-dlp --flat-playlist -J --no-warnings "ytsearch5:me at the zoo jawed" | python3 -c "import json,sys; d=json.load(sys.stdin); print([(e['id'], e.get('title')) for e in d['entries']])"
           yt-dlp -f "bestaudio[acodec=opus]/bestaudio/best" -F "https://www.youtube.com/watch?v=jNQXAC9IVRw" | tail -15 || true
+          set +e
           yt-dlp -f "bestaudio[acodec=opus]/bestaudio/best" --no-playlist --no-mtime --no-part -x --embed-metadata \
             -o "/tmp/out/%(title).150B [%(id)s].%(ext)s" --audio-format mp3 --audio-quality 320K \
-            --embed-thumbnail --convert-thumbnails jpg "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+            --embed-thumbnail --convert-thumbnails jpg "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2> /tmp/err.txt
+          code=$?
+          set -e
+          cat /tmp/err.txt
+          if [ $code -ne 0 ]; then
+            if grep -q "not a bot" /tmp/err.txt; then
+              echo "::notice::YouTube asked GitHub's server to confirm it isn't a bot, so the download can't be checked here."
+              exit 0
+            fi
+            exit $code
+          fi
           ffprobe -v error -show_entries format=bit_rate:stream=codec_name,bit_rate,sample_rate -of default=nw=1 /tmp/out/*.mp3
 
   emulator:
