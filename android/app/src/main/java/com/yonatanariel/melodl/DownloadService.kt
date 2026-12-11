@@ -23,10 +23,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** Works through the download queue one item at a time, even with the app in the background. */
+/** Works through the download queue, two songs at a time, even with the app in the background. */
 class DownloadService : Service() {
     companion object {
         const val CHANNEL_ID = "downloads"
@@ -34,6 +35,8 @@ class DownloadService : Service() {
         private const val TAG = "MelodlService"
         private const val ACTION_CANCEL = "cancel"
         private const val EXTRA_ID = "id"
+        /** Two at once keeps the connection busy while the other song is being converted. */
+        private const val PARALLEL = 2
 
         /** Adds a download to the queue and makes sure the service is running. */
         fun enqueue(context: Context, url: String, title: String, format: AudioFormat): DownloadItem {
@@ -75,9 +78,15 @@ class DownloadService : Service() {
     }
 
     private suspend fun processQueue() {
-        while (true) {
-            val item = Downloads.nextQueued() ?: break
-            runOne(item)
+        coroutineScope {
+            repeat(PARALLEL) {
+                launch {
+                    while (true) {
+                        val item = Downloads.claimNext() ?: break
+                        runOne(item)
+                    }
+                }
+            }
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -85,7 +94,6 @@ class DownloadService : Service() {
 
     private suspend fun runOne(item: DownloadItem) {
         val id = item.id
-        Downloads.change(id) { it.copy(state = DownloadState.DOWNLOADING, progress = 0f, error = null) }
         updateNotification(id)
         val workDir = File(cacheDir, "downloads/$id")
         try {
@@ -96,7 +104,11 @@ class DownloadService : Service() {
                 format = item.format,
                 processId = id,
                 onProgress = { p ->
-                    Downloads.change(id) { if (it.state == DownloadState.DOWNLOADING) it.copy(progress = p) else it }
+                    Downloads.change(id) {
+                        if (it.state == DownloadState.PREPARING || it.state == DownloadState.DOWNLOADING) {
+                            it.copy(state = DownloadState.DOWNLOADING, progress = p)
+                        } else it
+                    }
                     val now = System.currentTimeMillis()
                     if (now - lastNotified > 700) { lastNotified = now; updateNotification(id) }
                 },
@@ -105,6 +117,9 @@ class DownloadService : Service() {
                         Downloads.change(id) { if (it.title.startsWith("http")) it.copy(title = t) else it }
                     }
                     when (YtDlpOutput.stageOf(line)) {
+                        Stage.DOWNLOADING -> Downloads.change(id) {
+                            if (it.state == DownloadState.PREPARING) it.copy(state = DownloadState.DOWNLOADING) else it
+                        }
                         Stage.CONVERTING, Stage.EMBEDDING -> {
                             Downloads.change(id) { it.copy(state = DownloadState.CONVERTING, progress = 100f) }
                             updateNotification(id)
@@ -140,6 +155,7 @@ class DownloadService : Service() {
     private fun updateNotification(id: String) {
         val item = Downloads.get(id) ?: return
         val text = when (item.state) {
+            DownloadState.QUEUED, DownloadState.PREPARING -> "Finding the audio…"
             DownloadState.CONVERTING -> "Converting…"
             DownloadState.SAVING -> "Saving…"
             else -> "Downloading ${item.progress.toInt()}%"
