@@ -10,6 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Render (and most hosts) put one proxy in front of the app. Trusting it makes req.ip the
+// visitor's address, so the rate limit counts each visitor instead of everyone together.
+app.set('trust proxy', 1);
+
 // Allow the known frontend origin(s) in production, but don't break local dev.
 const allowedOrigins = [
   'https://melodi-downloader.netlify.app',
@@ -77,6 +81,9 @@ function runYtDlp(args) {
     proc.on('error', (err) => reject(err));
   });
 }
+
+// Longest video the server will convert, so one request can't keep yt-dlp and ffmpeg busy for hours.
+const MAX_DURATION_SECONDS = Number(process.env.MAX_DURATION_SECONDS) || 20 * 60;
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   'youtube.com',
@@ -214,6 +221,11 @@ app.get('/api/download', async (req, res) => {
       return res.status(404).json({ error: 'Video not found or not accessible.' });
     }
 
+    const duration = Number(infoResults[0]?.duration);
+    if (!Number.isFinite(duration) || duration > MAX_DURATION_SECONDS) {
+      return res.status(413).json({ error: `Videos longer than ${Math.round(MAX_DURATION_SECONDS / 60)} minutes (or live streams) can't be downloaded.` });
+    }
+
     const title = infoResults[0]?.title || 'download';
     const filename = sanitiseFilename(title) + '.mp3';
 
@@ -232,11 +244,11 @@ app.get('/api/download', async (req, res) => {
       '-o', '-',
       '--no-warnings',
       '--no-playlist',
+      '--match-filter', `duration <= ${MAX_DURATION_SECONDS}`,
       '--no-part',
       '--no-mtime',
       '--socket-timeout', '30',
       '--fragment-retries', '10',
-      '--no-check-certificate',
       '-f', 'bestaudio[ext=m4a]/bestaudio',
       '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       '--geo-bypass',
@@ -258,7 +270,6 @@ app.get('/api/download', async (req, res) => {
     });
 
     proc.on('error', (err) => {
-      errorOccurred = true;
       console.error('[download spawn error]', err.message);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Download failed to start.' });
@@ -306,7 +317,7 @@ app.get('/api/download', async (req, res) => {
     }
     if (timeoutId) clearTimeout(timeoutId);
     if (!res.headersSent) {
-      return res.status(500).json({ error: 'Download failed: ' + err.message });
+      return res.status(500).json({ error: 'Download failed. Please try again.' });
     } else if (!res.writableEnded) {
       res.end();
     }
