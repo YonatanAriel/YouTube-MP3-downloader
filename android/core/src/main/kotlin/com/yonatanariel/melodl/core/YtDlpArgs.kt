@@ -15,8 +15,13 @@ object YtDlpArgs {
 
     fun searchOptions(): List<String> = listOf("--flat-playlist", "-J", "--no-warnings")
 
-    fun downloadOptions(outputDir: String, format: AudioFormat): List<String> {
-        val common = listOf(
+    /**
+     * [cacheDir] lets yt-dlp keep YouTube's player code and its solved stream challenges between
+     * downloads, which saves several seconds on every song after the first.
+     */
+    fun downloadOptions(outputDir: String, format: AudioFormat, cacheDir: String? = null): List<String> {
+        val cache = if (cacheDir != null) listOf("--cache-dir", cacheDir) else emptyList()
+        val common = cache + listOf(
             "-f", AUDIO_SELECTOR,
             "--no-playlist",
             "--no-mtime",

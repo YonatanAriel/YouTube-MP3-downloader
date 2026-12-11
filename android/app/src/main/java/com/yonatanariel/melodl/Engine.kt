@@ -140,7 +140,8 @@ object Engine {
     ): File = withEngine {
         workDir.deleteRecursively()
         workDir.mkdirs()
-        val options = YtDlpArgs.downloadOptions(workDir.absolutePath, format) + extraOptions
+        val cache = File(appContext.cacheDir, "yt-dlp").apply { mkdirs() }.absolutePath
+        val options = YtDlpArgs.downloadOptions(workDir.absolutePath, format, cache) + extraOptions
         try {
             run(url, options, processId, onProgress, onLine)
         } catch (e: YoutubeDL.CanceledException) {

@@ -33,6 +33,12 @@ class YtDlpArgsTest {
         assertFalse("--audio-quality" in a)
     }
 
+    @Test fun keepsYouTubeCacheBetweenDownloads() {
+        val a = YtDlpArgs.downloadOptions("/out", AudioFormat.MP3_320, "/cache/yt-dlp")
+        assertEquals("/cache/yt-dlp", valueAfter(a, "--cache-dir"))
+        assertFalse("--cache-dir" in YtDlpArgs.downloadOptions("/out", AudioFormat.MP3_320))
+    }
+
     @Test fun retryWithoutThumbnail() {
         val a = YtDlpArgs.withoutThumbnail(YtDlpArgs.downloadOptions("/out", AudioFormat.MP3_320))
         assertFalse("--embed-thumbnail" in a)
