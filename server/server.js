@@ -270,7 +270,6 @@ app.get('/api/download', async (req, res) => {
     });
 
     proc.on('error', (err) => {
-      errorOccurred = true;
       console.error('[download spawn error]', err.message);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Download failed to start.' });
@@ -318,7 +317,7 @@ app.get('/api/download', async (req, res) => {
     }
     if (timeoutId) clearTimeout(timeoutId);
     if (!res.headersSent) {
-      return res.status(500).json({ error: 'Download failed: ' + err.message });
+      return res.status(500).json({ error: 'Download failed. Please try again.' });
     } else if (!res.writableEnded) {
       res.end();
     }
