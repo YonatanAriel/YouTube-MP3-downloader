@@ -141,6 +141,8 @@ jobs:
           script: |
             adb logcat -c || true
             adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true
+            adb shell settings put global hide_error_dialogs 1 || true
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
             adb logcat -v time > logcat.txt &
             ./gradlew :app:connectedDebugAndroidTest --stacktrace ; echo $? > test-exit.txt
             adb logcat -d -s MelodlTest:V MelodlEngine:V MelodlService:V AndroidRuntime:E > melodl-log.txt || true

@@ -41,6 +41,8 @@ class ScreenshotTest {
         compose.waitForIdle()
         Thread.sleep(1_500) // let thumbnails and animations settle
         shell("mkdir -p $DIR")
+        shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+        Thread.sleep(300)
         shell("screencap -p $DIR/$name.png")
         Log.i("MelodlTest", "screenshot $name")
     }
