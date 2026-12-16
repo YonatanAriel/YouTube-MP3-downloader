@@ -1,7 +1,6 @@
 package com.yonatanariel.melodl
 
 import android.Manifest
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -20,7 +19,6 @@ import com.yonatanariel.melodl.core.AudioFormat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 /**
  * Takes full-screen pictures of the main screens, system bars included, so a design change can be
@@ -38,13 +36,22 @@ class ScreenshotTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val ctx = instrumentation.targetContext
 
+    /** Saves a full-screen picture where the test run's cleanup won't delete it, for CI to pull. */
     private fun shot(name: String) {
         compose.waitForIdle()
         Thread.sleep(1_500) // let thumbnails and animations settle
-        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
-        val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Log.i("MelodlTest", "screenshot $name ${bitmap.width}x${bitmap.height}")
+        shell("mkdir -p $DIR")
+        shell("screencap -p $DIR/$name.png")
+        Log.i("MelodlTest", "screenshot $name")
+    }
+
+    private fun shell(command: String) {
+        val fd = instrumentation.uiAutomation.executeShellCommand(command)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+
+    private companion object {
+        const val DIR = "/data/local/tmp/melodl-shots"
     }
 
     @Test

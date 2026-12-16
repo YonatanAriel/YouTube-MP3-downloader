@@ -4,7 +4,7 @@
 set -u
 out=screenshots
 mkdir -p "$out"
-adb pull /sdcard/Android/data/com.yonatanariel.melodl/files/shots/. "$out" >/dev/null 2>&1 || { echo "No screenshots found"; exit 0; }
+adb pull /data/local/tmp/melodl-shots/. "$out" >/dev/null 2>&1 || { echo "No screenshots found"; exit 0; }
 for f in "$out"/*.png; do
   [ -e "$f" ] || continue
   small="${f%.png}.jpg"
