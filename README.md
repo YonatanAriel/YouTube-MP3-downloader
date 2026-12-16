@@ -14,6 +14,7 @@ Search YouTube or paste a link, and Melodl saves the song to `Music/Melodl`, whe
 - **Song details:** files are tagged with the title and artist.
 - **Keeps working:** the built-in yt-dlp updates itself once a day, so YouTube changes don't break the app. You can also update it from the menu.
 - **Background downloads** with a notification. Several songs queue one after another.
+- **Clear progress:** each song shows one percentage from start to finish, and long videos show how much time the MP3 conversion has left.
 
 ## About quality
 
@@ -28,7 +29,7 @@ YouTube's best audio stream is Opus at roughly 130 to 160 kbps. Converting it to
 
 Melodl needs Android 7.0 or newer.
 
-**Updating:** unless the repository has a signing key set up (see Signing below), each build is signed with a different debug key. Uninstall the old version before installing a new one.
+**Updating:** builds signed with a debug key can't install over each other. Uninstall the old version before installing a new one.
 
 ## How it works
 
@@ -70,14 +71,14 @@ cd android
 
 ### Signing
 
-Release builds use a real signing key when the `MELODL_KEYSTORE_B64` and `MELODL_KEYSTORE_PASSWORD` repository secrets are set: a base64-encoded keystore whose key alias is `melodl`. With a fixed key, new versions install over old ones without uninstalling. Without those secrets, builds fall back to the debug key.
+CI signs release builds with a fixed release key when one is configured for the repository, so new versions install over old ones. Otherwise it falls back to a debug key.
 
 ## Tests and CI
 
 Every push that touches `android/` runs these jobs on GitHub Actions:
 
 - **Unit tests + APKs:** core unit tests, then the release APKs as downloadable artifacts.
-- **Emulator tests (API 30 and 34):** UI tests drive the real app: search and download, paste a link, Paste & download, and sharing from another app. Engine tests check that the result is a real 320 kbps MP3 with tags.
+- **Emulator tests (API 30 and 34):** UI tests drive the real app: search and download, paste a link, Paste & download, and sharing from another app. Engine tests check that the result is a real 320 kbps MP3 with tags. A screenshot test saves pictures of the main screens, with the 3-button navigation bar on, as a build artifact.
 - **Network check:** runs the same yt-dlp flags on a PC as a second opinion.
 
 YouTube often blocks GitHub's servers with its "confirm you're not a bot" check. When that happens, the tests that need a real download are skipped rather than failed. Phones on home or mobile networks don't normally hit this check.
