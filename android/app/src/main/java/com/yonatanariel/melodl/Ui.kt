@@ -69,6 +69,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -100,7 +104,9 @@ import com.yonatanariel.melodl.core.YouTubeLinks
 @Composable
 fun MelodlScreen(vm: MainViewModel) {
     MelodlTheme {
-        Surface(Modifier.fillMaxSize(), color = Palette.Ink) { Content(vm) }
+        Surface(Modifier.fillMaxSize(), color = Palette.Ink) {
+            Box(Modifier.fillMaxSize().drawBehind { drawTopGlow() }) { Content(vm) }
+        }
     }
 }
 
@@ -125,7 +131,7 @@ private fun Content(vm: MainViewModel) {
     }
 
     Scaffold(
-        containerColor = Palette.Ink,
+        containerColor = Color.Transparent,
         snackbarHost = {
             SnackbarHost(snackbar) { data ->
                 Snackbar(data, shape = RoundedCornerShape(14.dp), containerColor = Palette.PlumRaised, contentColor = Palette.Text)
@@ -329,7 +335,10 @@ private fun QueryArea(
         { IconButton(onClick = { onChange("") }) { Icon(Icons.Close, contentDescription = "Clear", tint = Palette.Muted) } }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.Plum).border(1.dp, Palette.Line, RoundedCornerShape(18.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TextField(
                 value = query,
                 onValueChange = onChange,
@@ -339,10 +348,10 @@ private fun QueryArea(
                 trailingIcon = clearButton,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Palette.Plum,
-                    unfocusedContainerColor = Palette.Plum,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     cursorColor = Palette.Amber,
@@ -354,19 +363,19 @@ private fun QueryArea(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
             )
-            Spacer(Modifier.width(8.dp))
             // Search, or download straight away when the box holds a link.
             Box(
                 Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Palette.PlumRaised)
+                    .padding(end = 8.dp)
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (query.isBlank()) SolidColor(Palette.PlumRaised) else Palette.Sunset)
                     .clickable { submit() }
                     .semantics { contentDescription = "Search" }
                     .testTag("go"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Forward, contentDescription = null, tint = Palette.Text)
+                Icon(Icons.Forward, contentDescription = null, tint = if (query.isBlank()) Palette.Muted else Palette.OnAmber, modifier = Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -385,9 +394,9 @@ private fun QueryArea(
             }
             Button(
                 onClick = { focus.clearFocus(); onPasteAndDownload() },
-                modifier = Modifier.weight(1.6f).height(48.dp).testTag("paste_download"),
+                modifier = Modifier.weight(1.6f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Sunset).testTag("paste_download"),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.Amber, contentColor = Palette.OnAmber),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Palette.OnAmber),
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Icon(Icons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -405,7 +414,7 @@ private fun Tabs(selected: Int, active: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
             .height(46.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Palette.Plum)
@@ -419,8 +428,9 @@ private fun Tabs(selected: Int, active: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun Segment(label: String, selected: Boolean, badge: Int?, modifier: Modifier, onClick: () -> Unit) {
     val bg by animateColorAsState(if (selected) Palette.PlumRaised else Color.Transparent, label = "segment")
+    val edge by animateColorAsState(if (selected) Palette.Line else Color.Transparent, label = "segment_edge")
     Row(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick),
+        modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(bg).border(1.dp, edge, RoundedCornerShape(12.dp)).clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -450,8 +460,13 @@ private fun SearchPane(
     when (state) {
         SearchState.Idle -> EmptyState(
             title = "Find a song",
-            body = "Search by name, or copy a YouTube link and tap Paste & download.",
-            footnote = "In the YouTube app, tap Share and pick Melodl.",
+            body = "Three ways to get one:",
+            ways = listOf(
+                Icons.Search to "Search by song or artist",
+                Icons.Download to "Copy a YouTube link, then tap Paste & download",
+                Icons.Share to "In the YouTube app, tap Share and pick Melodl",
+            ),
+            lit = true,
         )
         SearchState.Loading -> Column(
             Modifier.fillMaxSize(),
@@ -470,7 +485,8 @@ private fun SearchPane(
                 contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 24.dp),
                 modifier = Modifier.testTag("results"),
             ) {
-                items(state.items, key = { it.id }) { r ->
+                itemsIndexed(state.items, key = { _, it -> it.id }) { i, r ->
+                    if (i > 0) Box(Modifier.padding(start = 136.dp, end = 6.dp).fillMaxWidth().height(1.dp).background(Palette.Line.copy(alpha = 0.5f)))
                     ResultRow(r, byVideo[r.id], onDownload, onRetry, onOpen)
                 }
             }
@@ -499,11 +515,11 @@ private fun ResultRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = !r.isLive, onClick = act)
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(horizontal = 6.dp, vertical = 10.dp)
             .testTag("result"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(width = 112.dp, height = 63.dp).clip(RoundedCornerShape(12.dp)).background(Palette.Plum)) {
+        Box(Modifier.size(width = 118.dp, height = 66.dp).clip(RoundedCornerShape(12.dp)).background(Palette.Plum)) {
             AsyncImage(
                 model = r.thumbnailUrl,
                 contentDescription = null,
@@ -624,7 +640,7 @@ private fun DownloadButton(item: DownloadItem?, enabled: Boolean, onClick: () ->
         else -> "Downloading"
     }
     val look = when (state) {
-        null -> Modifier.border(1.5.dp, if (enabled) Palette.Amber else Palette.Line, CircleShape)
+        null -> if (enabled) Modifier.border(1.5.dp, Palette.Sunset, CircleShape) else Modifier.border(1.5.dp, Palette.Line, CircleShape)
         DownloadState.DONE -> Modifier.background(Palette.Saved)
         DownloadState.FAILED, DownloadState.CANCELED -> Modifier.border(1.5.dp, Palette.Error, CircleShape)
         else -> Modifier.background(Palette.Plum)
@@ -720,11 +736,17 @@ private fun DownloadCard(
     val done = d.state == DownloadState.DONE && d.savedUri != null
     val failed = d.state == DownloadState.FAILED || d.state == DownloadState.CANCELED
     val videoId = YouTubeLinks.extractVideoId(d.url)
+    val edge = when {
+        done -> Palette.Saved.copy(alpha = 0.35f)
+        failed -> Palette.Error.copy(alpha = 0.35f)
+        else -> Palette.Line
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(Palette.Plum)
+            .border(1.dp, edge, RoundedCornerShape(18.dp))
             .clickable(enabled = done, onClick = onOpen)
             .padding(12.dp)
             .testTag("download_item"),
@@ -786,12 +808,12 @@ private fun DownloadCard(
                 done -> Row {
                     RoundIcon(Icons.Share, "Share", Palette.Muted, null, onShare)
                     Spacer(Modifier.width(4.dp))
-                    RoundIcon(Icons.Play, "Play", Palette.OnAmber, Palette.Amber, onOpen, Modifier.testTag("play"))
+                    RoundIcon(Icons.Play, "Play", Palette.OnAmber, Palette.Sunset, onOpen, Modifier.testTag("play"))
                 }
                 failed -> Row {
                     RoundIcon(Icons.Delete, "Remove", Palette.Muted, null, onRemove)
                     Spacer(Modifier.width(4.dp))
-                    RoundIcon(Icons.Retry, "Try again", Palette.Text, Palette.PlumRaised, onRetry)
+                    RoundIcon(Icons.Retry, "Try again", Palette.Text, SolidColor(Palette.PlumRaised), onRetry)
                 }
             }
         }
@@ -807,7 +829,7 @@ private fun DownloadCard(
                 val p = overallProgress(d)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Palette.Line)) {
-                        Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Palette.Amber).testTag("progress_bar"))
+                        Box(Modifier.fillMaxWidth(p).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Palette.Sunset).testTag("progress_bar"))
                     }
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -828,7 +850,7 @@ private fun RoundIcon(
     icon: ImageVector,
     description: String,
     tint: Color,
-    fill: Color?,
+    fill: Brush?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -848,14 +870,30 @@ private fun RoundIcon(
 /* ---------- Empty states ---------- */
 
 @Composable
-private fun EmptyState(title: String, body: String, footnote: String? = null) {
+private fun EmptyState(
+    title: String,
+    body: String,
+    ways: List<Pair<ImageVector, String>> = emptyList(),
+    lit: Boolean = false,
+) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 32.dp).testTag("hint"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        LogoMark(Modifier.width(52.dp), brush = Brush.linearGradient(listOf(Palette.PlumRaised, Palette.Line)))
-        Spacer(Modifier.height(20.dp))
+        // The mark sits in a soft halo when the screen is inviting a first song, and stays quiet otherwise.
+        Box(
+            Modifier
+                .size(112.dp)
+                .then(if (lit) Modifier.background(Brush.radialGradient(listOf(Palette.Amber.copy(alpha = 0.16f), Color.Transparent))) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            LogoMark(
+                Modifier.width(if (lit) 60.dp else 52.dp),
+                brush = if (lit) null else Brush.linearGradient(listOf(Palette.PlumRaised, Palette.Line)),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, color = Palette.Text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
@@ -865,11 +903,35 @@ private fun EmptyState(title: String, body: String, footnote: String? = null) {
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(max = 320.dp),
         )
-        if (footnote != null) {
-            Spacer(Modifier.height(16.dp))
-            Text(footnote, style = MaterialTheme.typography.bodySmall, color = Palette.Lilac, textAlign = TextAlign.Center)
+        if (ways.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Column(Modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ways.forEach { (icon, text) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(Palette.Plum).border(1.dp, Palette.Line, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, contentDescription = null, tint = Palette.Lilac, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = Palette.Text)
+                    }
+                }
+            }
         }
     }
+}
+
+/** A faint amber light at the top of the screen, as if from the logo. */
+private fun DrawScope.drawTopGlow() {
+    drawRect(
+        Brush.radialGradient(
+            colors = listOf(Palette.Amber.copy(alpha = 0.10f), Color.Transparent),
+            center = Offset(size.width * 0.2f, 0f),
+            radius = size.width * 0.95f,
+        ),
+    )
 }
 
 /* ---------- Format sheet ---------- */
