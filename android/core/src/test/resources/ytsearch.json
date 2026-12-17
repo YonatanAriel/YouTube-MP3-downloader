@@ -1,0 +1,7 @@
+{"id": "test query", "title": "test query", "_type": "playlist", "entries": [
+ {"_type": "url", "ie_key": "Youtube", "id": "jNQXAC9IVRw", "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw", "title": "Me at the zoo", "duration": 19.0, "channel": "jawed", "uploader": "jawed", "view_count": 300000000, "live_status": null, "thumbnails": [{"url": "https://i.ytimg.com/vi/jNQXAC9IVRw/hq720.jpg", "height": 202, "width": 360}]},
+ {"_type": "url", "ie_key": "YoutubeTab", "id": "UCuAXFkgsw1L7xaCfnd5JJOw", "url": "https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw", "title": "Rick Astley"},
+ {"_type": "url", "ie_key": "Youtube", "id": "dQw4w9WgXcQ", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "title": "Rick Astley - Never Gonna Give You Up", "duration": 213, "channel": null, "uploader": "Rick Astley"},
+ {"_type": "url", "ie_key": "YoutubeTab", "id": "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", "title": "A playlist"},
+ {"_type": "url", "ie_key": "Youtube", "id": "liveLIVE123", "duration": null, "live_status": "is_live"}
+], "extractor": "youtube:search", "webpage_url": "ytsearch5:test query"}
